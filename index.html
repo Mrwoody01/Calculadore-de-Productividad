@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="icon.png">
+<title>Cronómetro de equipos</title>
+<meta name="claude:search" content="Cronómetro por vueltas para monitorear equipos. Permite etiquetar cada vuelta y exportar los tiempos a un archivo de texto ordenado. Diseñado para usar en el celular.">
+<style>
+:root{color-scheme:light;--bg:#eef1f3;--card:#fff;--ink:#14242e;--mute:#566873;--line:#cdd6db;--go:#0b6e4f;--stop:#b3261e;--accent:#f2b705;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media(prefers-color-scheme:dark){:root:not([data-theme="light"]){color-scheme:dark;--bg:#0f1a21;--card:#1a2933;--ink:#eef4f7;--mute:#9db0bb;--line:#304552}}
+:root[data-theme="dark"]{color-scheme:dark;--bg:#0f1a21;--card:#1a2933;--ink:#eef4f7;--mute:#9db0bb;--line:#304552}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px -apple-system,system-ui,sans-serif}
+main{max-width:480px;margin:auto;padding:16px}
+h1{font-size:1.1rem;margin:0 0 12px}
+#total{font-size:clamp(3rem,17vw,4.8rem);font-weight:700;font-variant-numeric:tabular-nums;text-align:center;border-bottom:6px solid var(--accent)}
+#lap{text-align:center;color:var(--mute);font-variant-numeric:tabular-nums;margin:8px 0 14px}
+input{width:100%;font:inherit;padding:12px;border:1px solid var(--line);border-radius:8px;background:var(--card);color:var(--ink)}
+.row{display:flex;gap:8px;margin:10px 0}
+button{flex:1;font:inherit;font-weight:600;padding:14px 8px;border:1px solid var(--line);border-radius:8px;background:var(--card);color:var(--ink);touch-action:manipulation}
+button:disabled{opacity:.4}
+#main{background:var(--go);color:#fff}#main.on{background:var(--stop)}
+ol{list-style:none;padding:0}
+li{border-top:1px solid var(--line);padding:10px 0}
+li div{display:flex;justify-content:space-between;margin-bottom:6px;font-variant-numeric:tabular-nums}
+#msg{color:var(--mute);min-height:1.2em}
+</style>
+</head>
+<body>
+<main>
+<h1>Cronómetro de equipos</h1>
+<div id="total">00:00.0</div>
+<div id="lap">Vuelta 1: 00:00.0</div>
+<input id="label" placeholder="Etiqueta de la vuelta actual" aria-label="Etiqueta de la vuelta actual">
+<div class="row"><button id="main">Iniciar</button><button id="mark" disabled>Marcar vuelta</button></div>
+<ol id="list"></ol>
+<div class="row"><button id="save">Exportar TXT</button><button id="copy">Copiar texto</button></div>
+<div class="row"><button id="reset">Borrar todo</button></div>
+<p id="msg" role="status"></p>
+<textarea id="out" hidden rows="8" style="width:100%"></textarea>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+let s={laps:[],acc:0,start:null,lapAt:0,label:"",date:null};
+try{const v=JSON.parse(localStorage.getItem("crono"));if(v&&Array.isArray(v.laps))s=v}catch(e){}
+const keep=()=>{try{localStorage.setItem("crono",JSON.stringify(s))}catch(e){}};
+const now=()=>s.acc+(s.start?Date.now()-s.start:0);
+function fmt(ms){const t=Math.floor(ms/100),h=Math.floor(t/36000),m=Math.floor(t/600)%60,x=Math.floor(t/10)%60,p=n=>String(n).padStart(2,"0");return(h?p(h)+":":"")+p(m)+":"+p(x)+"."+t%10}
+function tick(){$("total").textContent=fmt(now());$("lap").textContent=`Vuelta ${s.laps.length+1}: ${fmt(now()-s.lapAt)}`}
+function draw(){
+ $("main").textContent=s.start?"Pausar":s.acc?"Continuar":"Iniciar";
+ $("main").className=s.start?"on":"";
+ $("mark").disabled=now()-s.lapAt<=0;
+ $("label").value=s.label;
+ $("list").replaceChildren(...s.laps.map((l,i)=>{
+  const li=document.createElement("li"),d=document.createElement("div"),a=document.createElement("strong"),b=document.createElement("span"),n=document.createElement("input");
+  a.textContent="Vuelta "+(i+1);b.textContent=fmt(l.dur);d.append(a,b);
+  n.value=l.label;n.placeholder="Agregar etiqueta";n.setAttribute("aria-label","Etiqueta vuelta "+(i+1));
+  n.oninput=()=>{l.label=n.value;keep()};
+  li.append(d,n);return li}).reverse());
+ tick();keep();
+}
+$("main").onclick=()=>{
+ if(s.start){s.acc=now();s.start=null}else{s.start=Date.now();s.date=s.date||s.start}
+ draw();if(s.start)$("mark").disabled=false};
+$("mark").onclick=()=>{
+ const t=now();if(t<=s.lapAt)return;
+ s.laps.push({label:s.label.trim(),dur:t-s.lapAt,end:t});s.lapAt=t;s.label="";draw();
+ if(s.start)$("mark").disabled=false};
+$("label").oninput=e=>{s.label=e.target.value;keep()};
+let armed=0;
+$("reset").onclick=()=>{
+ if(Date.now()-armed>3000){armed=Date.now();$("msg").textContent="Toca otra vez para borrar todo.";return}
+ s={laps:[],acc:0,start:null,lapAt:0,label:"",date:null};armed=0;$("msg").textContent="Registro borrado.";draw()};
+function text(){
+ const t=now(),rows=s.laps.map((l,i)=>`Vuelta ${i+1} - ${l.label.trim()||"Sin etiqueta"}\n   Duración: ${fmt(l.dur)} | Acumulado: ${fmt(l.end)}`);
+ if(t>s.lapAt)rows.push(`Vuelta ${s.laps.length+1} - ${s.label.trim()||"Sin etiqueta"}\n   Duración: ${fmt(t-s.lapAt)} | Acumulado: ${fmt(t)}`);
+ if(!rows.length)return"";
+ return`MONITOREO DE EQUIPOS\nFecha: ${new Date(s.date).toLocaleString("es-PE")}\nTiempo total: ${fmt(t)}\n\n${rows.join("\n\n")}\n`}
+let dl=null;
+if(window.claude&&window.claude.use)window.claude.use("downloads").then(d=>dl=d);
+const show=v=>{$("out").hidden=false;$("out").value=v;$("out").select();$("msg").textContent="Mantén presionado el texto para copiarlo."};
+$("save").onclick=async()=>{
+ const v=text();if(!v){$("msg").textContent="Todavía no hay tiempos para exportar.";return}
+ const filename="monitoreo-"+new Date().toISOString().slice(0,10)+".txt";
+ try{
+  const file=new File([v],filename,{type:"text/plain"});
+  if(dl)await dl.save({filename,data:v});
+  else if(navigator.canShare&&navigator.canShare({files:[file]}))await navigator.share({files:[file]});
+  else{const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([v],{type:"text/plain"}));a.download=filename;a.click()}
+  $("msg").textContent="Archivo generado.";
+ }catch(e){show(v)}};
+$("copy").onclick=async()=>{
+ const v=text();if(!v){$("msg").textContent="Todavía no hay tiempos para copiar.";return}
+ try{await navigator.clipboard.writeText(v);$("msg").textContent="Texto copiado."}catch(e){show(v)}};
+setInterval(()=>{if(s.start)tick()},100);
+draw();if(s.start)$("mark").disabled=false;
+if("serviceWorker" in navigator){navigator.serviceWorker.register("sw.js").then(()=>navigator.serviceWorker.ready).then(()=>{$("msg").textContent="Lista para usar sin internet."}).catch(()=>{})}
+</script>
+</body>
+</html>
