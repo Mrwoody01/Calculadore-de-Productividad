@@ -37,7 +37,7 @@ li div{display:flex;justify-content:space-between;margin-bottom:6px;font-variant
 <input id="label" placeholder="Etiqueta de la vuelta actual" aria-label="Etiqueta de la vuelta actual">
 <div class="row"><button id="main">Iniciar</button><button id="mark" disabled>Marcar vuelta</button></div>
 <ol id="list"></ol>
-<div class="row"><button id="save">Exportar TXT</button><button id="copy">Copiar texto</button></div>
+<div class="row"><button id="xls">Exportar Excel</button><button id="save">Exportar TXT</button><button id="copy">Copiar texto</button></div>
 <div class="row"><button id="reset">Borrar todo</button></div>
 <p id="msg" role="status"></p>
 <textarea id="out" hidden rows="8" style="width:100%"></textarea>
@@ -96,6 +96,42 @@ $("save").onclick=async()=>{
 $("copy").onclick=async()=>{
  const v=text();if(!v){$("msg").textContent="Todavía no hay tiempos para copiar.";return}
  try{await navigator.clipboard.writeText(v);$("msg").textContent="Texto copiado."}catch(e){show(v)}};
+function crc(b){let c=~0;for(const x of b){c^=x;for(let k=0;k<8;k++)c=c>>>1^(0xEDB88320&-(c&1))}return~c>>>0}
+function zip(files){const E=new TextEncoder(),out=[],dir=[];let off=0;
+ const rec=a=>{const r=[];for(const[v,n]of a)for(let i=0;i<n;i++)r.push(v>>>8*i&255);return new Uint8Array(r)};
+ for(const[name,xml]of files){const n=E.encode(name),d=E.encode(xml),c=crc(d),L=d.length;
+  const head=rec([[0x04034b50,4],[20,2],[0,2],[0,2],[0,2],[33,2],[c,4],[L,4],[L,4],[n.length,2],[0,2]]);
+  dir.push(rec([[0x02014b50,4],[20,2],[20,2],[0,2],[0,2],[0,2],[33,2],[c,4],[L,4],[L,4],[n.length,2],[0,2],[0,2],[0,2],[0,2],[0,4],[off,4]]),n);
+  out.push(head,n,d);off+=head.length+n.length+L}
+ const size=dir.reduce((a,x)=>a+x.length,0);
+ return[...out,...dir,rec([[0x06054b50,4],[0,2],[0,2],[files.length,2],[files.length,2],[size,4],[off,4],[0,2]])]}
+function libro(rows){
+ const esc=v=>String(v).replace(/[\x00-\x08\x0b\x0c\x0e-\x1f]/g,"").replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;");
+ const t=(r,v,s=0)=>`<c r="${r}" t="inlineStr" s="${s}"><is><t>${esc(v)}</t></is></c>`;
+ const d=ms=>ms/86400000,end=rows.length+1,suma=rows.reduce((a,x)=>a+x.dur,0);
+ let x=`<row r="1">${["Vuelta","Etiqueta","Tiempo","Acumulado"].map((h,i)=>t("ABCD"[i]+1,h,1)).join("")}</row>`;
+ rows.forEach((l,i)=>{const n=i+2;x+=`<row r="${n}"><c r="A${n}"><v>${i+1}</v></c>${t("B"+n,l.label)}<c r="C${n}" s="2"><v>${d(l.dur)}</v></c><c r="D${n}" s="2"><v>${d(l.end)}</v></c></row>`});
+ const n=end+1;x+=`<row r="${n}">${t("A"+n,"Total",1)}<c r="C${n}" s="3"><f>SUM(C2:C${end})</f><v>${d(suma)}</v></c></row>`;
+ const H='<?xml version="1.0" encoding="UTF-8" standalone="yes"?>',M="http://schemas.openxmlformats.org/spreadsheetml/2006/main",R="http://schemas.openxmlformats.org/officeDocument/2006/relationships",P="http://schemas.openxmlformats.org/package/2006/",T="application/vnd.openxmlformats-officedocument.spreadsheetml.";
+ const rel=a=>`${H}<Relationships xmlns="${P}relationships">${a.map(([type,to],i)=>`<Relationship Id="rId${i+1}" Type="${R}/${type}" Target="${to}"/>`).join("")}</Relationships>`;
+ return zip([
+ ["[Content_Types].xml",`${H}<Types xmlns="${P}content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="${T}sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="${T}worksheet+xml"/><Override PartName="/xl/styles.xml" ContentType="${T}styles+xml"/></Types>`],
+ ["_rels/.rels",rel([["officeDocument","xl/workbook.xml"]])],
+ ["xl/workbook.xml",`${H}<workbook xmlns="${M}" xmlns:r="${R}"><sheets><sheet name="Monitoreo" sheetId="1" r:id="rId1"/></sheets></workbook>`],
+ ["xl/_rels/workbook.xml.rels",rel([["worksheet","worksheets/sheet1.xml"],["styles","styles.xml"]])],
+ ["xl/styles.xml",`${H}<styleSheet xmlns="${M}"><numFmts count="1"><numFmt numFmtId="164" formatCode="[hh]:mm:ss.0"/></numFmts><fonts count="2"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><name val="Calibri"/></font></fonts><fills count="2"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill></fills><borders count="1"><border/></borders><cellStyleXfs count="1"><xf/></cellStyleXfs><cellXfs count="4"><xf/><xf fontId="1" applyFont="1"/><xf numFmtId="164" applyNumberFormat="1"/><xf numFmtId="164" fontId="1" applyNumberFormat="1" applyFont="1"/></cellXfs></styleSheet>`],
+ ["xl/worksheets/sheet1.xml",`${H}<worksheet xmlns="${M}"><cols><col min="1" max="1" width="10" customWidth="1"/><col min="2" max="2" width="45" customWidth="1"/><col min="3" max="4" width="16" customWidth="1"/></cols><sheetData>${x}</sheetData></worksheet>`]])}
+$("xls").onclick=async()=>{
+ const t=now(),rows=s.laps.map(l=>({label:l.label.trim()||"Sin etiqueta",dur:l.dur,end:l.end}));
+ if(t>s.lapAt)rows.push({label:s.label.trim()||"Sin etiqueta",dur:t-s.lapAt,end:t});
+ if(!rows.length){$("msg").textContent="Todavía no hay tiempos para exportar.";return}
+ const name="monitoreo-"+new Date().toISOString().slice(0,10)+".xlsx";
+ const file=new File(libro(rows),name,{type:"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"});
+ try{
+  if(navigator.canShare&&navigator.canShare({files:[file]}))await navigator.share({files:[file]});
+  else{const a=document.createElement("a");a.href=URL.createObjectURL(file);a.download=name;a.click()}
+  $("msg").textContent="Excel generado.";
+ }catch(e){$("msg").textContent="No se exportó el Excel. Vuelve a intentarlo."}};
 setInterval(()=>{if(s.start)tick()},100);
 draw();if(s.start)$("mark").disabled=false;
 if("serviceWorker" in navigator){navigator.serviceWorker.register("sw.js").then(()=>navigator.serviceWorker.ready).then(()=>{$("msg").textContent="Lista para usar sin internet."}).catch(()=>{})}
