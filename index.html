@@ -127,11 +127,11 @@ $("xls").onclick=async()=>{
  if(!rows.length){$("msg").textContent="Todavía no hay tiempos para exportar.";return}
  const name="monitoreo-"+new Date().toISOString().slice(0,10)+".xlsx";
  const file=new File(libro(rows),name,{type:"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"});
- try{
-  if(navigator.canShare&&navigator.canShare({files:[file]}))await navigator.share({files:[file]});
-  else{const a=document.createElement("a");a.href=URL.createObjectURL(file);a.download=name;a.click()}
-  $("msg").textContent="Excel generado.";
- }catch(e){$("msg").textContent="No se exportó el Excel. Vuelve a intentarlo."}};
+ const bajar=()=>{const a=document.createElement("a");a.href=URL.createObjectURL(file);a.download=name;document.body.append(a);a.click();a.remove();$("msg").textContent="Excel descargado."};
+ if(navigator.canShare&&navigator.canShare({files:[file]})){
+  try{await navigator.share({files:[file]});$("msg").textContent="Excel compartido."}
+  catch(e){if(e.name==="AbortError")$("msg").textContent="Exportación cancelada.";else bajar()}
+ }else bajar()};
 setInterval(()=>{if(s.start)tick()},100);
 draw();if(s.start)$("mark").disabled=false;
 if("serviceWorker" in navigator){navigator.serviceWorker.register("sw.js").then(()=>navigator.serviceWorker.ready).then(()=>{$("msg").textContent="Lista para usar sin internet."}).catch(()=>{})}
